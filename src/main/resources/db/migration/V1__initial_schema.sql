@@ -1,1 +1,2 @@
--- Initial migration placeholder. Add domain tables in subsequent migrations.
+-- Initial migration retained as the migration baseline for the member service.
+-- Domain objects are introduced in V2 and security policies in V3.

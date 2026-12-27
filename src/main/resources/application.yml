@@ -2,12 +2,27 @@ spring:
   application:
     name: tidewater
   datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/tidewater}
+    username: ${DATABASE_USERNAME:tidewater}
+    password: ${DATABASE_PASSWORD:tidewater}
+    driver-class-name: org.postgresql.Driver
     hikari:
       pool-name: tidewater-pool
       maximum-pool-size: 10
       minimum-idle: 2
   flyway:
     enabled: true
+    baseline-on-migrate: false
+
+server:
+  port: ${PORT:8080}
+
+logging:
+  level:
+    org.springframework.jdbc.core: WARN
+    org.flywaydb: INFO
+    org.hibernate.SQL: OFF
+    org.hibernate.type.descriptor.sql: OFF
 
 management:
   endpoints:
@@ -18,3 +33,4 @@ management:
     health:
       probes:
         enabled: true
+      show-details: never

@@ -1,0 +1,6 @@
+.git
+target
+.worktrees
+.env
+*.json
+*.csv
