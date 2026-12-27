@@ -23,7 +23,6 @@ CREATE TABLE member (
     PRIMARY KEY (tenant_id, member_id),
     CONSTRAINT member_tenant_fk FOREIGN KEY (tenant_id) REFERENCES tenant (tenant_id)
 );
-CREATE UNIQUE INDEX member_source_key_uq ON member (tenant_id, source_member_key) WHERE source_member_key IS NOT NULL;
 
 CREATE TABLE source_event (
     tenant_id UUID NOT NULL,

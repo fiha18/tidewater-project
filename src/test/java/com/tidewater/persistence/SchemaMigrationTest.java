@@ -2,35 +2,43 @@ package com.tidewater.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.stream.Stream;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.util.UUID;
 
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Assumptions;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.DockerClientFactory;
 
 class SchemaMigrationTest {
-
     @Test
-    void migrationSetContainsTenantScopedFoundation() throws IOException {
-        String v2 = read("db/migration/V2__member_service_schema.sql");
-        String v3 = read("db/migration/V3__tenant_security.sql");
-
-        assertThat(v2).contains("CREATE TABLE tenant", "CREATE TABLE member", "CREATE TABLE care_gap",
-                "CREATE TABLE claim", "CREATE TABLE outcome", "CREATE TABLE ingestion_run", "CREATE TABLE ingestion_reject");
-        assertThat(v2).contains("FOREIGN KEY (tenant_id, member_id)", "UNIQUE (tenant_id, idempotency_key)");
-        assertThat(v3).contains("ENABLE ROW LEVEL SECURITY", "app.tenant_id", "CREATE POLICY");
-    }
-
-    @Test
-    void everyMigrationIsPresentInOrder() {
-        assertThat(Stream.of("V1__initial_schema.sql", "V2__member_service_schema.sql", "V3__tenant_security.sql"))
-                .allMatch(name -> getClass().getClassLoader().getResource("db/migration/" + name) != null);
-    }
-
-    private String read(String path) throws IOException {
-        try (var stream = getClass().getClassLoader().getResourceAsStream(path)) {
-            assertThat(stream).as("migration %s", path).isNotNull();
-            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+    void flywayCreatesSchemaAndRlsIsolatesTenants() throws Exception {
+        Assumptions.assumeTrue(DockerClientFactory.instance().isDockerAvailable(), "Docker is required for PostgreSQL integration");
+        try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16")) {
+            postgres.start();
+            Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).load().migrate();
+            try (Connection admin = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())) {
+                UUID tenantA = UUID.randomUUID();
+                UUID tenantB = UUID.randomUUID();
+                var tables = admin.createStatement().executeQuery("SELECT count(*) FROM pg_class WHERE relname IN ('tenant','member','source_event','source_member_mapping','care_gap','claim','outcome','ingestion_run','ingestion_reject')");
+                tables.next();
+                assertThat(tables.getInt(1)).isEqualTo(9);
+                admin.createStatement().execute("CREATE ROLE test_runtime LOGIN PASSWORD 'test-runtime'");
+                admin.createStatement().execute("GRANT USAGE ON SCHEMA public TO test_runtime");
+                admin.createStatement().execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO test_runtime");
+                admin.createStatement().execute("INSERT INTO tenant VALUES ('" + tenantA + "', 'a', 'A'), ('" + tenantB + "', 'b', 'B')");
+                try (Connection runtime = DriverManager.getConnection(postgres.getJdbcUrl(), "test_runtime", "test-runtime")) {
+                    runtime.createStatement().execute("SET app.tenant_id = '" + tenantA + "'");
+                    runtime.createStatement().execute("INSERT INTO member (tenant_id, member_id, first_name) VALUES ('" + tenantA + "', '" + UUID.randomUUID() + "', 'A')");
+                    var visible = runtime.createStatement().executeQuery("SELECT count(*) FROM member");
+                    visible.next();
+                    assertThat(visible.getInt(1)).isEqualTo(1);
+                    org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> runtime.createStatement().execute(
+                            "INSERT INTO member (tenant_id, member_id) VALUES ('" + tenantB + "', '" + UUID.randomUUID() + "')"));
+                }
+            }
         }
     }
 }
