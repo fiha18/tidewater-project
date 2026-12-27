@@ -25,11 +25,13 @@ class SchemaMigrationTest {
                 UUID tenantA = UUID.randomUUID();
                 UUID tenantB = UUID.randomUUID();
                 assertThat(count(admin, "SELECT count(*) FROM pg_class WHERE relname IN ('tenant','member','source_event','source_member_mapping','care_gap','claim','outcome','ingestion_run','ingestion_reject')")).isEqualTo(9);
-                List<String> constraints = List.of("member_tenant_fk", "care_gap_tenant_id_member_id_fkey", "claim_tenant_id_member_id_fkey", "source_member_mapping_tenant_id_member_id_fkey", "ingestion_reject_tenant_id_run_id_fkey");
+                List<String> constraints = List.of("member_tenant_fk", "source_event_tenant_id_fkey", "source_member_mapping_tenant_id_member_id_fkey", "care_gap_tenant_id_member_id_fkey", "claim_tenant_id_member_id_fkey", "outcome_tenant_id_member_id_fkey", "ingestion_run_tenant_id_fkey", "ingestion_reject_tenant_id_run_id_fkey");
                 for (String constraint : constraints) {
                     assertThat(count(admin, "SELECT count(*) FROM pg_constraint WHERE conname = '" + constraint + "'")).as(constraint).isEqualTo(1);
                 }
-                assertThat(count(admin, "SELECT count(*) FROM pg_constraint WHERE conrelid = 'source_member_mapping'::regclass AND contype = 'p'")).isEqualTo(1);
+                for (String constraint : List.of("tenant_tenant_key_key", "source_event_tenant_id_event_fingerprint_key", "care_gap_tenant_id_member_id_measure_key", "claim_tenant_id_external_claim_key", "outcome_tenant_id_idempotency_key")) {
+                    assertThat(count(admin, "SELECT count(*) FROM pg_constraint WHERE conname = '" + constraint + "'")).as(constraint).isEqualTo(1);
+                }
                 admin.createStatement().execute("CREATE ROLE test_runtime LOGIN PASSWORD 'test-runtime'");
                 admin.createStatement().execute("GRANT USAGE ON SCHEMA public TO test_runtime");
                 admin.createStatement().execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO test_runtime");
@@ -54,6 +56,9 @@ class SchemaMigrationTest {
                             "INSERT INTO member (tenant_id, member_id) VALUES ('" + tenantB + "', '" + UUID.randomUUID() + "')"));
                     org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> runtime.createStatement().execute(
                             "INSERT INTO source_event VALUES ('" + tenantA + "', '" + UUID.randomUUID() + "', 'src', 'fp-a', now(), '{}'), ('" + tenantA + "', '" + UUID.randomUUID() + "', 'src', 'fp-a', now(), '{}')"));
+                    runtime.createStatement().execute("INSERT INTO source_member_mapping VALUES ('" + tenantA + "', 'src', 'key-b', '" + memberA + "', 'resolved')");
+                    org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> runtime.createStatement().execute(
+                            "INSERT INTO source_member_mapping VALUES ('" + tenantA + "', 'src', 'key-b', '" + memberA + "', 'resolved')"));
                 }
             }
         }
