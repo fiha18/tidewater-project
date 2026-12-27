@@ -31,6 +31,7 @@ public final class IdentityResolver {
     private String normalize(String value) { return value == null ? "" : value.trim().toLowerCase(Locale.ROOT); }
     private String normalizePhone(String value) {
         if (value == null || value.isBlank()) return null;
-        return value.replaceAll("\\D", "");
+        String digits = value.replaceAll("\\D", "");
+        return digits.length() < 7 ? null : digits;
     }
 }

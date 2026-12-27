@@ -49,6 +49,13 @@ class IdentityResolverTest {
         assertThat(result.kind()).isEqualTo(IdentityResolver.Kind.AMBIGUOUS);
     }
 
+    @Test
+    void malformedPhoneCannotMatch() {
+        var result = resolver.resolve(new SourceMember(null, "Ada", "Lovelace", "not-a-phone"),
+                List.of(member(null, "Ada", "Lovelace", "not-a-phone")));
+        assertThat(result.kind()).isEqualTo(IdentityResolver.Kind.NEW);
+    }
+
     private MemberRecord member(String key, String first, String last, String phone) {
         return new MemberRecord(UUID.randomUUID(), UUID.randomUUID(), key, first, last, phone, true,
                 com.tidewater.member.domain.ConsentState.GRANTED, false,
