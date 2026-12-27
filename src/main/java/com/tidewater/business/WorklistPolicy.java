@@ -1,5 +1,6 @@
 package com.tidewater.business;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import java.time.*;
@@ -9,6 +10,7 @@ import java.util.*;
 @Component
 public class WorklistPolicy {
  private final Clock clock;private final int riskWeight,gapWeight;private final String version;
+ @Autowired
  public WorklistPolicy(@Value("${app.reference-date:2026-12-16}") String date,
   @Value("${app.policy.risk-weight:100}") int riskWeight,@Value("${app.policy.gap-weight:10}") int gapWeight,
   @Value("${app.policy.version:provisional-v1}") String version){
