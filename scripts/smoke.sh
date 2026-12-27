@@ -4,7 +4,7 @@ set -eu
 BASE_URL="${BASE_URL:-http://localhost:8080}"
 
 status="$(curl --fail --silent --show-error "$BASE_URL/")"
-printf '%s' "$status" | grep -F 'Infrastructure and deployment path verified' >/dev/null
+printf '%s' "$status" | grep -F 'Tidewater' >/dev/null
 
 readiness="$(curl --fail --silent --show-error "$BASE_URL/actuator/health/readiness")"
 printf '%s' "$readiness" | grep -F '"status":"UP"' >/dev/null

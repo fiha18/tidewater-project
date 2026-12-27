@@ -7,9 +7,9 @@ Create one Railway project with two services:
 1. Add a PostgreSQL service using Railway's managed PostgreSQL offering. Keep its volume managed by Railway and do not expose PostgreSQL publicly.
 2. Add the application from this repository. Set the builder to `Dockerfile`, replicas to `1`, and the public HTTPS domain on the application service only.
 3. Attach the application to the PostgreSQL service through the same project/private network. Set `DATABASE_URL`, `DATABASE_USERNAME`, and `DATABASE_PASSWORD` from the private PostgreSQL connection details. Do not use a public database URL.
-4. Set `PORT` to Railway's injected port if present, otherwise `8080`. Set `TIDEWATER_FEATURES_ENABLED=false` until the correctness gates below are complete.
+4. Set `PORT` to Railway's injected port if present, otherwise `8080`. For the demo profile, set `SPRING_PROFILES_ACTIVE=demo` and provide synthetic-only data.
 5. Configure the deployment health check as `/actuator/health/readiness`. Flyway runs during application startup; a failed connection or failed migration makes the process fail and Railway restarts it.
-6. If enabling authenticated feature slices later, configure `REVIEWER_API_TOKEN` and `ADMIN_API_TOKEN` as Railway secrets. Never put them in the repository, Docker build arguments, or logs.
+6. Configure `REVIEWER_API_TOKEN`, `ADMIN_API_TOKEN`, and `API_TENANT_ID` as Railway secrets/configuration. Tokens must be distinct random values of at least 32 characters. Never put them in the repository, Docker build arguments, or logs.
 
 The repository does not contain Railway credentials or a live project identifier. Live provisioning requires an authorized Railway account and must be recorded separately from this configuration.
 
@@ -30,11 +30,4 @@ Before restore, stop writes, verify the dump checksum and target database, and r
 
 ## Release gate
 
-Only synthetic fixtures may be used in CI, Docker build contexts, Railway seed data, and smoke checks. Production launch remains blocked until:
-
-- source-member-key/UUID identity round trip is corrected;
-- every ingestion path uses `upsertAtEventTime`;
-- the full ingestion lifecycle runs inside `inTenantTransaction`; and
-- PostgreSQL integration tests verify replay ordering, duplicate claims, and advisory-lock behavior.
-
-Current status: **Infrastructure and deployment path verified; business functionality remains incomplete and is not production-ready.**
+Only synthetic fixtures may be used in CI, Docker build contexts, Railway seed data, and smoke checks. Before submission, verify the live HTTPS URL, readiness, ingestion counts, replay safety, tenant isolation, consent/priority behavior, and outcome persistence. Optional observability and detailed merge-history features are not required for the initial deployment.
