@@ -49,7 +49,7 @@ class SourceFileValidatorTest {
         List<MultipartFile> badField = baseFiles();
         badField.set(1, json("members-1.json", "{\"type\":\"member_page\",\"page_number\":1,\"page_count\":5,\"records\":[{\"member_id\":4}]}"));
         assertThat(validator.validate(badField).errors()).extracting(ValidationIssue::reasonCode)
-                .contains("INVALID_MEMBER_RECORD");
+                .contains("MISSING_MEMBER_FIELD");
     }
 
     @Test
@@ -65,6 +65,52 @@ class SourceFileValidatorTest {
                 .contains("WRONG_RECORD_TYPE", "INVALID_PAGE_ENVELOPE");
     }
 
+    @Test
+    void rejectsInvalidClaimsWithoutCreatingUsableClaimsOrEchoingValues() {
+        List<MultipartFile> files = baseFiles();
+        files.set(6, json("claims.json", "{\"type\":\"claims\",\"records\":[{"+
+                "\"claim_id\":\"bad-claim-991\",\"member_id\":\"member-secret\",\"measure_key\":\"m\",\"service_date\":\"not-a-date\",\"claim_state\":\"qualifying\"},{"+
+                "\"claim_id\":\"missing\",\"measure_key\":\"m\",\"service_date\":\"2026-12-01\",\"claim_state\":\"qualifying\"}]}"));
+
+        ValidatedSourceBatch result = validator.validate(files);
+
+        assertThat(result.claims()).isEmpty();
+        assertThat(result.errors()).extracting(ValidationIssue::reasonCode)
+                .contains("INVALID_CLAIM_DATE", "MISSING_CLAIM_FIELD");
+        assertThat(result.errors().toString()).doesNotContain("bad-claim-991", "member-secret", "not-a-date");
+    }
+
+    @Test
+    void rejectsMissingMemberFieldsAndMalformedPhoneWithoutEchoingValues() {
+        List<MultipartFile> files = baseFiles();
+        files.set(1, json("members-1.json", "{\"type\":\"member_page\",\"page_number\":1,\"page_count\":5,\"records\":[{"+
+                "\"member_id\":\"missing-secret\",\"first_name\":\"Ada\"},{"+
+                "\"member_id\":\"member-secret\",\"first_name\":\"Ada\",\"last_name\":\"B\",\"phone\":\"bad-phone-555\"}]}"));
+
+        ValidatedSourceBatch result = validator.validate(files);
+
+        assertThat(result.memberRecords()).hasSize(4);
+        assertThat(result.errors()).extracting(ValidationIssue::reasonCode)
+                .contains("MISSING_MEMBER_FIELD", "INVALID_MEMBER_PHONE");
+        assertThat(result.errors().toString()).doesNotContain("member-secret", "bad-phone-555");
+    }
+
+    @Test
+    void rejectsNonNumericAndOutOfRangePagesAndDoesNotAppendDuplicateRows() {
+        List<MultipartFile> files = baseFiles();
+        files.set(1, json("members-x.json", "{\"type\":\"member_page\",\"page_number\":\"x\",\"page_count\":5,\"records\":[{"+
+                "\"member_id\":\"x\",\"first_name\":\"A\",\"last_name\":\"B\"}]}"));
+        files.set(2, json("members-2.json", page(2, 1)));
+        files.add(json("members-6.json", page(6, 1)));
+        files.add(json("members-2-copy.json", page(2, 1)));
+
+        ValidatedSourceBatch result = validator.validate(files);
+
+        assertThat(result.errors()).extracting(ValidationIssue::reasonCode)
+                .contains("INVALID_PAGE_NUMBER", "DUPLICATE_MEMBER_PAGE");
+        assertThat(result.memberRecords()).hasSize(4);
+    }
+
     private List<MultipartFile> baseFiles() {
         List<MultipartFile> files = new ArrayList<>();
         files.add(json("metadata.json", "{\"type\":\"metadata\",\"snapshot_date\":\"2026-12-10\"}"));
@@ -75,7 +121,7 @@ class SourceFileValidatorTest {
 
     private String page(int number, int size) {
         String records = java.util.stream.IntStream.range(0, size)
-                .mapToObj(i -> "{\"member_id\":\"m" + number + "-" + i + "\",\"first_name\":\"A\"}")
+                .mapToObj(i -> "{\"member_id\":\"m" + number + "-" + i + "\",\"first_name\":\"A\",\"last_name\":\"B\"}")
                 .collect(java.util.stream.Collectors.joining(","));
         return "{\"type\":\"member_page\",\"page_number\":" + number + ",\"page_count\":5,\"records\":[" + records + "]}";
     }

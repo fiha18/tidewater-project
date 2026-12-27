@@ -35,28 +35,56 @@ public final class SourceFileValidator {
                 else { try { metadata = new ValidatedSourceBatch.Metadata(LocalDate.parse(textRequired(root, "snapshot_date"))); }
                        catch (Exception e) { errors.add(new ValidationIssue("INVALID_METADATA")); } }
             } else if ("member_page".equals(type)) {
-                int page = root.path("page_number").asInt(-1);
-                if (page < 1 || root.path("page_count").asInt(-1) != 5 || !root.path("records").isArray()) errors.add(new ValidationIssue("INVALID_PAGE_ENVELOPE"));
-                if (!pages.add(page)) errors.add(new ValidationIssue("DUPLICATE_MEMBER_PAGE"));
+                JsonNode pageNode = root.path("page_number");
+                int page = pageNode.isIntegralNumber() ? pageNode.intValue() : -1;
+                boolean validPage = pageNode.isIntegralNumber() && page >= 1 && page <= 5;
+                if (!validPage) errors.add(new ValidationIssue("INVALID_PAGE_NUMBER"));
+                boolean validEnvelope = root.path("page_count").asInt(-1) == 5 && root.path("records").isArray();
+                if (!validEnvelope) errors.add(new ValidationIssue("INVALID_PAGE_ENVELOPE"));
+                if (!validPage || !validEnvelope) continue;
+                if (!pages.add(page)) { errors.add(new ValidationIssue("DUPLICATE_MEMBER_PAGE")); continue; }
                 for (JsonNode row : root.path("records")) {
-                    if (!row.isObject() || !row.path("member_id").isTextual()) errors.add(new ValidationIssue("INVALID_MEMBER_RECORD"));
-                    else members.add(new SourceMember(text(row,"member_id"), text(row,"first_name"), text(row,"last_name"), text(row,"phone")));
+                    if (!validMember(row, errors)) continue;
+                    members.add(new SourceMember(text(row,"member_id"), text(row,"first_name"), text(row,"last_name"), text(row,"phone")));
                 }
             } else if ("claims".equals(type)) {
                 claimsEnvelopeSeen = true;
                 if (!root.path("records").isArray()) { errors.add(new ValidationIssue("INVALID_CLAIMS_ENVELOPE")); continue; }
                 for (JsonNode row : root.path("records")) {
-                    if (!row.isObject() || !row.path("claim_id").isTextual()) errors.add(new ValidationIssue("INVALID_CLAIM_RECORD"));
-                    else claims.add(new SourceClaim(text(row,"claim_id"), text(row,"member_id"), text(row,"measure_key"), parseDate(row,"service_date"), text(row,"claim_state"), row.path("closes_gap").asBoolean(false)));
+                    if (!validClaim(row, errors)) continue;
+                    claims.add(new SourceClaim(text(row,"claim_id"), text(row,"member_id"), text(row,"measure_key"), parseDate(row,"service_date"), text(row,"claim_state"), row.path("closes_gap").asBoolean(false)));
                 }
             } else errors.add(new ValidationIssue("WRONG_RECORD_TYPE"));
         }
         if (metadata == null) errors.add(new ValidationIssue("MISSING_METADATA"));
         for (int i=1;i<=5;i++) if (!pages.contains(i)) errors.add(new ValidationIssue("MISSING_MEMBER_PAGE"));
         if (!claimsEnvelopeSeen) errors.add(new ValidationIssue("MISSING_CLAIMS"));
-        return new ValidatedSourceBatch(metadata, List.copyOf(members), List.copyOf(claims), List.copyOf(errors));
+        return new ValidatedSourceBatch(metadata, members, claims, errors);
     }
     private String text(JsonNode n, String field) { return n.path(field).isTextual() ? n.path(field).textValue() : null; }
     private String textRequired(JsonNode n, String field) { String v=text(n,field); if(v==null) throw new IllegalArgumentException(); return v; }
     private LocalDate parseDate(JsonNode n,String f) { try { return LocalDate.parse(text(n,f)); } catch(Exception e) { return null; } }
+    private boolean validMember(JsonNode row, List<ValidationIssue> errors) {
+        if (!row.isObject() || !row.path("member_id").isTextual() || !row.path("first_name").isTextual() || !row.path("last_name").isTextual()) {
+            errors.add(new ValidationIssue("MISSING_MEMBER_FIELD")); return false;
+        }
+        String phone = text(row, "phone");
+        if (phone != null && !phone.matches("[+0-9][0-9 ()-]{8,18}[0-9]")) { errors.add(new ValidationIssue("INVALID_MEMBER_PHONE")); return false; }
+        return true;
+    }
+    private boolean validClaim(JsonNode row, List<ValidationIssue> errors) {
+        if (!row.isObject() || !row.path("claim_id").isTextual() || row.path("claim_id").textValue().isBlank()) {
+            errors.add(new ValidationIssue("MISSING_CLAIM_FIELD")); return false;
+        }
+        for (String field : List.of("member_id", "measure_key", "claim_state")) {
+            if (!row.path(field).isTextual() || row.path(field).textValue().isBlank()) {
+                errors.add(new ValidationIssue("MISSING_CLAIM_FIELD")); return false;
+            }
+        }
+        if (parseDate(row, "service_date") == null) { errors.add(new ValidationIssue("INVALID_CLAIM_DATE")); return false; }
+        if (!Set.of("qualifying", "informational", "unmatched").contains(text(row, "claim_state"))) {
+            errors.add(new ValidationIssue("INVALID_CLAIM_STATE")); return false;
+        }
+        return true;
+    }
 }
