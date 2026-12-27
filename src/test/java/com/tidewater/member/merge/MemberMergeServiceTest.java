@@ -33,6 +33,26 @@ class MemberMergeServiceTest {
         var result = service.merge(base, new SourceMember("k", "Ada", "Lovelace", "111"), old, ConsentState.REVOKED);
         assertThat(result.member().consentState()).isEqualTo(ConsentState.REVOKED);
         assertThat(result.consentConflict()).isTrue();
+        assertThat(result.decisions().get("consent")).isEqualTo(MergeDecision.CONFLICT_RESTRICTIVE);
+        assertThat(result.provenance().get("consent").value()).isEqualTo(ConsentState.REVOKED);
+    }
+
+    @Test void equalTimeUnknownConsentRemainsRestrictive() {
+        var base = member("Ada", "Lovelace", "111", ConsentState.GRANTED, old);
+        var result = service.merge(base, new SourceMember("k", "Ada", "Lovelace", "111"), old, ConsentState.UNKNOWN);
+        assertThat(result.member().consentState()).isEqualTo(ConsentState.UNKNOWN);
+        assertThat(result.consentConflict()).isTrue();
+    }
+
+    @Test void provenanceExplainsAppliedAndPreservedDecisions() {
+        var base = member("Ada", "Lovelace", "111", ConsentState.GRANTED, old);
+        var result = service.merge(base, new SourceMember("source-k", "Grace", null, "222"), newer);
+        assertThat(result.decisions().get("firstName")).isEqualTo(MergeDecision.APPLIED);
+        assertThat(result.provenance().get("firstName").value()).isEqualTo("Grace");
+        assertThat(result.decisions().get("lastName")).isEqualTo(MergeDecision.PRESERVED_NULL);
+        assertThat(result.provenance().get("lastName").value()).isEqualTo("Lovelace");
+        assertThat(result.decisions().get("consent")).isEqualTo(MergeDecision.PRESERVED_EXISTING);
+        assertThat(result.provenance().get("phone").value()).isEqualTo("222");
     }
 
     private MemberRecord member(String first, String last, String phone, ConsentState consent, Instant time) {
