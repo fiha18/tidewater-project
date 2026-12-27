@@ -127,6 +127,39 @@ class SourceFileValidatorTest {
         assertThat(result.memberRecords()).hasSize(4);
     }
 
+    @Test
+    void validatesVendorExportInAnyFileOrder() throws Exception {
+        var files = new ArrayList<MultipartFile>();
+        String directory = System.getProperty("vendor.export.dir");
+        for (int page = 1; page <= 5; page++) {
+            String name = "members_page_" + page + ".json";
+            String next = page == 5 ? "null" : "\"/v1/members?page=" + (page + 1) + "\"";
+            String rows = page(page, page == 5 ? 15 : 25);
+            files.add(json(name, """
+                    {"snapshot_date":"2026-12-10","page":%d,"page_size":25,"total_pages":5,
+                     "next_page":%s,"data":%s}
+                    """.formatted(page, next, rows.substring(rows.indexOf('['), rows.lastIndexOf(']') + 1))));
+        }
+        files.add(json("recent_claims.json", """
+                {"data":[{"member_id":"m1","code":"CBP","service_date":"2026-12-13",
+                "received_date":"2026-12-15","note":"closes_gap"}]}
+                """));
+        files.add(json("metadata.json", """
+                {"api_version":"v1","pagination":{"page_size":25},"fields":{}}
+                """));
+        if (directory != null) {
+            for (int i = 0; i < files.size(); i++) {
+                String name = files.get(i).getOriginalFilename();
+                files.set(i, json(name, java.nio.file.Files.readString(java.nio.file.Path.of(directory, name))));
+            }
+        }
+        var result = validator.validate(files.reversed());
+        assertThat(result.errors()).isEmpty();
+        assertThat(result.memberRecords().size()).isEqualTo(115);
+        assertThat(result.claims().size()).isEqualTo(directory == null ? 1 : 8);
+        assertThat(result.claims().stream().filter(c -> c.closesGap()).count()).isEqualTo(directory == null ? 1 : 4);
+    }
+
     private List<MultipartFile> baseFiles() {
         List<MultipartFile> files = new ArrayList<>();
         files.add(json("metadata.json", "{\"type\":\"metadata\",\"snapshot_date\":\"2026-12-10\"}"));

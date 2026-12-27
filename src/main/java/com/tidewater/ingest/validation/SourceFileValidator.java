@@ -13,6 +13,18 @@ public final class SourceFileValidator {
  public ValidatedSourceBatch validate(List<MultipartFile> files) {
   var errors=new ArrayList<ValidationIssue>(); var members=new ArrayList<SourceMember>(); var claims=new ArrayList<SourceClaim>();
   var pages=new HashSet<Integer>(); LocalDate snapshot=null; boolean metadata=false,claimsSeen=false;
+  // Older typed bundles put the snapshot date in metadata, which can arrive last.
+  boolean typed = files.stream().anyMatch(f -> "claims.json".equals(f.getOriginalFilename()));
+  if (typed) {
+   for (var file : files) {
+    if (!"metadata.json".equals(file.getOriginalFilename())) continue;
+    try (var input = file.getInputStream()) {
+     snapshot = LocalDate.parse(mapper.readTree(input).path("snapshot_date").asText());
+    } catch (Exception ignored) {
+     errors.add(new ValidationIssue("INVALID_METADATA"));
+    }
+   }
+  }
   for(var file:files){
    JsonNode root;
    try(var in=file.getInputStream()){root=mapper.readTree(in);}catch(Exception e){errors.add(new ValidationIssue("MALFORMED_JSON"));continue;}
@@ -21,8 +33,24 @@ public final class SourceFileValidator {
    if(name.equals("metadata.json")){
     if(metadata)errors.add(new ValidationIssue("DUPLICATE_METADATA"));
     metadata=true;
+    if (typed && "metadata".equals(root.path("type").asText())) continue;
     if(!root.path("api_version").isTextual()||root.path("pagination").path("page_size").asInt()!=25||!root.path("fields").isObject())errors.add(new ValidationIssue("INVALID_METADATA"));
    }else if(root.has("page")||name.startsWith("members")){
+    if (typed) {
+     if (!"member_page".equals(root.path("type").asText())) {
+      errors.add(new ValidationIssue("WRONG_RECORD_TYPE"));
+      errors.add(new ValidationIssue("INVALID_PAGE_ENVELOPE"));
+      continue;
+     }
+     var pageNode = (com.fasterxml.jackson.databind.node.ObjectNode) root;
+     pageNode.set("page", root.path("page_number"));
+     pageNode.set("total_pages", root.path("page_count"));
+     pageNode.set("data", root.path("records"));
+     pageNode.put("page_size", 25);
+     int number = root.path("page").asInt();
+     pageNode.put("next_page", number == 5 ? null : "/v1/members?page=" + (number + 1));
+     if (snapshot != null) pageNode.put("snapshot_date", snapshot.toString());
+    }
     int page=root.path("page").asInt(-1);
     if(!root.path("page").isIntegralNumber()||page<1||page>5){errors.add(new ValidationIssue("INVALID_PAGE_NUMBER"));continue;}
     if(root.path("total_pages").asInt()!=5||root.path("page_size").asInt()!=25||!root.path("data").isArray()||root.path("data").size()>25||!root.has("next_page")||(page==5?!root.path("next_page").isNull():!root.path("next_page").asText().equals("/v1/members?page="+(page+1)))){errors.add(new ValidationIssue("INVALID_PAGE_ENVELOPE"));continue;}
@@ -39,7 +67,29 @@ public final class SourceFileValidator {
       if(row.hasNonNull("outreach_consent")&&!Set.of("granted","revoked","unknown").contains(row.get("outreach_consent").asText()))throw new IllegalArgumentException();
       if(row.hasNonNull("open_gaps")){if(!row.get("open_gaps").isArray())throw new IllegalArgumentException();for(var gap:row.get("open_gaps"))if(!gap.isTextual()||gap.asText().isBlank())throw new IllegalArgumentException();}
      }catch(Exception e){errors.add(new ValidationIssue("INVALID_MEMBER_FIELD"));continue;}
+     if (typed && row.hasNonNull("phone") && !com.tidewater.business.FactMerge.validPhone(text(row,"phone"))) {
+      errors.add(new ValidationIssue("INVALID_MEMBER_PHONE"));
+      continue;
+     }
      members.add(new SourceMember(row.get("member_id").asText(),row.get("first_name").asText(),row.get("last_name").asText(),text(row,"phone"),row.deepCopy()));
+    }
+   } else if (typed && name.equals("claims.json") && "claims".equals(root.path("type").asText())) {
+    if (claimsSeen) errors.add(new ValidationIssue("DUPLICATE_CLAIMS"));
+    claimsSeen = true;
+    if (!root.path("records").isArray()) errors.add(new ValidationIssue("INVALID_CLAIMS_ENVELOPE"));
+    for (var row : root.path("records")) {
+     if (blank(row,"claim_id") || blank(row,"member_id") || blank(row,"measure_key") || blank(row,"claim_state")) {
+      errors.add(new ValidationIssue("MISSING_CLAIM_FIELD"));
+      continue;
+     }
+     try {
+      var date = LocalDate.parse(row.path("service_date").asText());
+      boolean closes = "qualifying".equals(text(row,"claim_state")) && row.path("closes_gap").asBoolean(false);
+      claims.add(new SourceClaim(text(row,"claim_id"), text(row,"member_id"), text(row,"measure_key"),
+          date, text(row,"claim_state"), closes));
+     } catch (java.time.format.DateTimeParseException invalidDate) {
+      errors.add(new ValidationIssue("INVALID_CLAIM_DATE"));
+     }
     }
    }else if(name.equals("recent_claims.json")){
     if(claimsSeen)errors.add(new ValidationIssue("DUPLICATE_CLAIMS"));claimsSeen=true;
