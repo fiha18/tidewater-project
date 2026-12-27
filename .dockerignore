@@ -2,5 +2,14 @@
 target
 .worktrees
 .env
+*.env
 *.json
 *.csv
+*.tsv
+*.xlsx
+*.xls
+*.zip
+*.gz
+data/
+exports/
+fixtures/

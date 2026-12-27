@@ -1,10 +1,14 @@
-name: CI
+name: verify
+
 on:
   push:
   pull_request:
+
 jobs:
-  verify:
+  build-and-test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -13,3 +17,4 @@ jobs:
           java-version: '21'
           cache: maven
       - run: mvn -B verify
+      - run: docker build --pull=false --tag tidewater:${{ github.sha }} .

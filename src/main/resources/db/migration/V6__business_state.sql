@@ -1,0 +1,11 @@
+ALTER TABLE member ADD COLUMN IF NOT EXISTS facts JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE member ADD COLUMN IF NOT EXISTS field_provenance JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE member ADD COLUMN IF NOT EXISTS care_manager TEXT;
+ALTER TABLE member ADD COLUMN IF NOT EXISTS risk_tier INTEGER;
+ALTER TABLE member ADD COLUMN IF NOT EXISTS last_contact_outcome TEXT;
+ALTER TABLE member ADD COLUMN IF NOT EXISTS contact_remediation BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE member ADD COLUMN IF NOT EXISTS snapshot_date DATE;
+ALTER TABLE claim ADD COLUMN IF NOT EXISTS source_member_key TEXT;
+ALTER TABLE claim ADD COLUMN IF NOT EXISTS received_date DATE;
+CREATE INDEX IF NOT EXISTS member_care_manager_idx ON member(tenant_id,care_manager,member_id);
+CREATE INDEX IF NOT EXISTS source_member_lookup_idx ON source_member_mapping(tenant_id,source_member_key);
