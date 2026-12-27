@@ -11,6 +11,7 @@ import java.time.*;
 import java.sql.Timestamp;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import com.tidewater.claim.ClaimReconciliationService;
 
 @Service
 public class MemberBusinessService {
@@ -59,9 +60,7 @@ public class MemberBusinessService {
      for(String gap:gaps)db.update("INSERT INTO care_gap(tenant_id,gap_id,member_id,measure_key,status,snapshot_date) VALUES (?,?,?,?,'open',?) ON CONFLICT (tenant_id,member_id,measure_key) DO UPDATE SET status='open',snapshot_date=EXCLUDED.snapshot_date WHERE care_gap.snapshot_date<=EXCLUDED.snapshot_date AND NOT (care_gap.status='closed' AND care_gap.provenance->>'source'='claim' AND care_gap.snapshot_date>=EXCLUDED.snapshot_date)",tenant,id(tenant+"|"+member+"|"+gap),member,gap,gapDate);
     }
    }
-   for(var c:batch.claims())db.update("INSERT INTO claim(tenant_id,claim_id,external_claim_key,source_member_key,measure_key,service_date,received_date,claim_state,closes_gap) VALUES (?,?,?,?,?,?,?,'unmatched',?) ON CONFLICT DO NOTHING",tenant,id(tenant+"|"+c.claimId()),c.claimId(),c.memberId(),c.measureKey(),c.serviceDate(),c.receivedDate(),c.closesGap());
-   db.update("UPDATE claim c SET member_id=m.member_id,claim_state=CASE WHEN c.closes_gap THEN 'qualifying' ELSE 'informational' END FROM source_member_mapping m WHERE c.tenant_id=? AND m.tenant_id=c.tenant_id AND m.source_name='quillon' AND m.source_member_key=c.source_member_key AND c.member_id IS NULL",tenant);
-   db.update("UPDATE care_gap g SET status='closed',snapshot_date=c.service_date,provenance=jsonb_build_object('source','claim','eventTime',c.service_date::text) FROM (SELECT tenant_id,member_id,measure_key,max(service_date) service_date FROM claim WHERE tenant_id=? AND closes_gap AND claim_state='qualifying' AND service_date BETWEEN DATE '2026-01-01' AND DATE '2026-12-31' GROUP BY tenant_id,member_id,measure_key) c WHERE g.tenant_id=c.tenant_id AND g.member_id=c.member_id AND g.measure_key=c.measure_key AND c.service_date>=g.snapshot_date",tenant);
+   new ClaimReconciliationService(db).reconcile(tenant, batch.claims(), batch.metadata().snapshotDate().withMonth(12).withDayOfMonth(31));
    db.update("UPDATE ingestion_run SET status='completed',completed_at=now(),inserted_count=?,updated_count=?,unchanged_count=?,ambiguous_count=(SELECT count(*) FROM member WHERE tenant_id=? AND identity_review_state='ambiguous') WHERE tenant_id=? AND run_id=?",inserted,updated,unchanged,tenant,tenant,run);
    return run(tenant,run);
   });}catch(RuntimeException e){tx.run(tenant,()->{db.update("UPDATE ingestion_run SET status='failed',completed_at=now() WHERE tenant_id=? AND run_id=?",tenant,run);db.update("INSERT INTO ingestion_reject(tenant_id,reject_id,run_id,reason_code) VALUES (?,?,?,'PROCESSING_FAILED')",tenant,UUID.randomUUID(),run);return null;});throw new BusinessException(500,"INGESTION_FAILED");}
