@@ -3,7 +3,7 @@ services:
     image: postgres:16
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-tidewater}
-      POSTGRES_USER: ${POSTGRES_USER:-tidewater_owner}
+      POSTGRES_USER: tidewater_owner
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tidewater}
     ports: ["5432:5432"]
     volumes:
@@ -19,7 +19,7 @@ services:
     environment:
       DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-tidewater}
       DATABASE_USERNAME: tidewater_runtime
-      DATABASE_PASSWORD: ${POSTGRES_RUNTIME_PASSWORD:-tidewater-runtime}
+      DATABASE_PASSWORD: tidewater-runtime
     ports: ["${PORT:-8080}:8080"]
     depends_on:
       postgres:
