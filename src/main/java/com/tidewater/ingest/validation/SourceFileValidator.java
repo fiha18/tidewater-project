@@ -65,12 +65,15 @@ public final class SourceFileValidator {
     private String textRequired(JsonNode n, String field) { String v=text(n,field); if(v==null) throw new IllegalArgumentException(); return v; }
     private LocalDate parseDate(JsonNode n,String f) { try { return LocalDate.parse(text(n,f)); } catch(Exception e) { return null; } }
     private boolean validMember(JsonNode row, List<ValidationIssue> errors) {
-        if (!row.isObject() || !row.path("member_id").isTextual() || !row.path("first_name").isTextual() || !row.path("last_name").isTextual()) {
+        if (!row.isObject() || !requiredText(row, "member_id") || !requiredText(row, "first_name") || !requiredText(row, "last_name")) {
             errors.add(new ValidationIssue("MISSING_MEMBER_FIELD")); return false;
         }
         String phone = text(row, "phone");
         if (phone != null && !phone.matches("[+0-9][0-9 ()-]{8,18}[0-9]")) { errors.add(new ValidationIssue("INVALID_MEMBER_PHONE")); return false; }
         return true;
+    }
+    private boolean requiredText(JsonNode row, String field) {
+        return row.path(field).isTextual() && !row.path(field).textValue().isBlank();
     }
     private boolean validClaim(JsonNode row, List<ValidationIssue> errors) {
         if (!row.isObject() || !row.path("claim_id").isTextual() || row.path("claim_id").textValue().isBlank()) {

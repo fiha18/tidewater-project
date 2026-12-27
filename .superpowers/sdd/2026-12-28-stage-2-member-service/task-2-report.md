@@ -46,3 +46,19 @@ Reviewer findings addressed for Task 2.
 ### Concerns
 
 - The validator uses the current contract's allowed claim states: `qualifying`, `informational`, and `unmatched`.
+
+## Fix round 2
+
+### Status
+
+Addressed the remaining member-field validation finding.
+
+### Changes
+
+- `member_id`, `first_name`, and `last_name` now reject blank and whitespace-only strings using the existing stable `MISSING_MEMBER_FIELD` code.
+- Added a focused regression test covering each required member field and confirming errors do not echo malformed values.
+
+### Verification
+
+- Red test: `mvn -B -Dtest=SourceFileValidatorTest#rejectsWhitespaceOnlyRequiredMemberFieldsWithoutEchoingValues test` — failed as expected because three whitespace-only records were accepted.
+- Focused: `mvn -B -Dtest=SourceFileValidatorTest test` — `Tests run: 7, Failures: 0, Errors: 0, Skipped: 0`; `BUILD SUCCESS`.

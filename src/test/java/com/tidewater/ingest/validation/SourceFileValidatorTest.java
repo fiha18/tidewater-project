@@ -96,6 +96,22 @@ class SourceFileValidatorTest {
     }
 
     @Test
+    void rejectsWhitespaceOnlyRequiredMemberFieldsWithoutEchoingValues() {
+        List<MultipartFile> files = baseFiles();
+        files.set(1, json("members-1.json", "{\"type\":\"member_page\",\"page_number\":1,\"page_count\":5,\"records\":[{"+
+                "\"member_id\":\"   \",\"first_name\":\" Ada \",\"last_name\":\"B\"},{"+
+                "\"member_id\":\"m2\",\"first_name\":\"   \",\"last_name\":\"B\"},{"+
+                "\"member_id\":\"m3\",\"first_name\":\"Ada\",\"last_name\":\"   \"}]}"));
+
+        ValidatedSourceBatch result = validator.validate(files);
+
+        assertThat(result.memberRecords()).hasSize(4);
+        assertThat(result.errors()).extracting(ValidationIssue::reasonCode)
+                .containsOnly("MISSING_MEMBER_FIELD");
+        assertThat(result.errors().toString()).doesNotContain("   ");
+    }
+
+    @Test
     void rejectsNonNumericAndOutOfRangePagesAndDoesNotAppendDuplicateRows() {
         List<MultipartFile> files = baseFiles();
         files.set(1, json("members-x.json", "{\"type\":\"member_page\",\"page_number\":\"x\",\"page_count\":5,\"records\":[{"+
