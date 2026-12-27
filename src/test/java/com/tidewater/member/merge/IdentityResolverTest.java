@@ -28,7 +28,7 @@ class IdentityResolverTest {
 
         var result = resolver.resolve(new SourceMember(null, " ada ", "LOVELACE", "15551234567"), List.of(member));
 
-        assertThat(result.kind()).isEqualTo(IdentityResolver.Kind.MATCH);
+        assertThat(result.kind()).isEqualTo(IdentityResolver.Kind.NEW);
     }
 
     @Test

@@ -19,3 +19,12 @@ Implemented conservative identity resolution hardening and event-time member mer
 ## Concerns
 
 The current Task 2 `MemberRecord` and `SourceMember` types expose only one record-level timestamp and no per-field source timestamps. The merge service therefore carries field provenance in `MergeResult` and uses `lastContactAt` as the available existing event-time anchor. Persistence wiring for these provenance values remains a later integration concern.
+
+## Fix Round 1
+
+- Shared phone is never sufficient for a match, even when normalized name also matches.
+- Added tenant-scoped resolution overload; source-key precedence is retained inside the tenant.
+- Merge results now include provenance for applied, preserved, and consent values.
+- Added permutation stability, tenant isolation, equal-time unknown-consent, and separate-ambiguity regression coverage.
+
+Focused and full Maven suites passed. Claim/gap/outcome replay was intentionally left to Tasks 4 and 8.
