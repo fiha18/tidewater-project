@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tidewater.business.MemberBusinessService;
 import com.tidewater.business.TenantTransactions;
 import com.tidewater.business.WorklistPolicy;
+import com.tidewater.ingest.FileSourceAdapter;
+import com.tidewater.ingest.IngestionService;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,7 +37,9 @@ public abstract class MemberIngestFixture {
         Flyway.configure().dataSource(data).load().migrate();
         db = new JdbcTemplate(data);
         var tx = new TenantTransactions(db, new DataSourceTransactionManager(data));
-        business = new MemberBusinessService(db, tx, new ObjectMapper(), new WorklistPolicy("2026-12-16", 100, 10, "test"));
+        var mapper = new ObjectMapper();
+        var ingestion = new IngestionService(db, tx, mapper, new FileSourceAdapter());
+        business = new MemberBusinessService(db, tx, mapper, new WorklistPolicy("2026-12-16", 100, 10, "test"), ingestion);
     }
 
     protected static List<MultipartFile> bundle(String date, String members, String claims) {

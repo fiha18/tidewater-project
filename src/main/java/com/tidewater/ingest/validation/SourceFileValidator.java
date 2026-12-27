@@ -12,6 +12,7 @@ public final class SourceFileValidator {
  private final ObjectMapper mapper = new ObjectMapper();
  public ValidatedSourceBatch validate(List<MultipartFile> files) {
   var errors=new ArrayList<ValidationIssue>(); var members=new ArrayList<SourceMember>(); var claims=new ArrayList<SourceClaim>();
+  int recordsReceived = 0;
   var pages=new HashSet<Integer>(); LocalDate snapshot=null; boolean metadata=false,claimsSeen=false;
   // Older typed bundles put the snapshot date in metadata, which can arrive last.
   boolean typed = files.stream().anyMatch(f -> "claims.json".equals(f.getOriginalFilename()));
@@ -51,6 +52,7 @@ public final class SourceFileValidator {
      pageNode.put("next_page", number == 5 ? null : "/v1/members?page=" + (number + 1));
      if (snapshot != null) pageNode.put("snapshot_date", snapshot.toString());
     }
+    if (root.path("data").isArray()) recordsReceived += root.path("data").size();
     int page=root.path("page").asInt(-1);
     if(!root.path("page").isIntegralNumber()||page<1||page>5){errors.add(new ValidationIssue("INVALID_PAGE_NUMBER"));continue;}
     if(root.path("total_pages").asInt()!=5||root.path("page_size").asInt()!=25||!root.path("data").isArray()||root.path("data").size()>25||!root.has("next_page")||(page==5?!root.path("next_page").isNull():!root.path("next_page").asText().equals("/v1/members?page="+(page+1)))){errors.add(new ValidationIssue("INVALID_PAGE_ENVELOPE"));continue;}
@@ -76,6 +78,7 @@ public final class SourceFileValidator {
    } else if (typed && name.equals("claims.json") && "claims".equals(root.path("type").asText())) {
     if (claimsSeen) errors.add(new ValidationIssue("DUPLICATE_CLAIMS"));
     claimsSeen = true;
+    if (root.path("records").isArray()) recordsReceived += root.path("records").size();
     if (!root.path("records").isArray()) errors.add(new ValidationIssue("INVALID_CLAIMS_ENVELOPE"));
     for (var row : root.path("records")) {
      if (blank(row,"claim_id") || blank(row,"member_id") || blank(row,"measure_key") || blank(row,"claim_state")) {
@@ -93,6 +96,7 @@ public final class SourceFileValidator {
     }
    }else if(name.equals("recent_claims.json")){
     if(claimsSeen)errors.add(new ValidationIssue("DUPLICATE_CLAIMS"));claimsSeen=true;
+    if (root.path("data").isArray()) recordsReceived += root.path("data").size();
     if(!root.path("data").isArray()){errors.add(new ValidationIssue("INVALID_CLAIMS_ENVELOPE"));continue;}
     for(var row:root.path("data")){
      if(blank(row,"member_id")||blank(row,"code")||blank(row,"note")){errors.add(new ValidationIssue("MISSING_CLAIM_FIELD"));continue;}
@@ -108,7 +112,7 @@ public final class SourceFileValidator {
   }
   if(!metadata)errors.add(new ValidationIssue("MISSING_METADATA"));if(!claimsSeen)errors.add(new ValidationIssue("MISSING_CLAIMS"));
   for(int p=1;p<=5;p++)if(!pages.contains(p))errors.add(new ValidationIssue("MISSING_MEMBER_PAGE"));
-  return new ValidatedSourceBatch(snapshot==null?null:new ValidatedSourceBatch.Metadata(snapshot),members,claims,errors);
+  return new ValidatedSourceBatch(snapshot==null?null:new ValidatedSourceBatch.Metadata(snapshot),members,claims,errors,recordsReceived);
  }
  private static boolean blank(JsonNode n,String f){return !n.path(f).isTextual()||n.path(f).asText().isBlank();}
  private static String text(JsonNode n,String f){return n.path(f).isTextual()?n.path(f).asText():null;}

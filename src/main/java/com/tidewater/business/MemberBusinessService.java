@@ -2,68 +2,23 @@ package com.tidewater.business;
 
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.tidewater.ingest.domain.*;
-import com.tidewater.ingest.validation.*;
+import com.tidewater.ingest.IngestionService;
 import org.springframework.stereotype.Service;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import java.time.*;
 import java.sql.Timestamp;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
-import com.tidewater.claim.ClaimReconciliationService;
 
 @Service
 public class MemberBusinessService {
  private final JdbcTemplate db;private final TenantTransactions tx;private final ObjectMapper mapper;private final WorklistPolicy policy;
- public MemberBusinessService(JdbcTemplate db,TenantTransactions tx,ObjectMapper mapper,WorklistPolicy policy){this.db=db;this.tx=tx;this.mapper=mapper;this.policy=policy;}
+ private final IngestionService ingestion;
+ public MemberBusinessService(JdbcTemplate db,TenantTransactions tx,ObjectMapper mapper,WorklistPolicy policy,IngestionService ingestion){this.ingestion=ingestion;this.db=db;this.tx=tx;this.mapper=mapper;this.policy=policy;}
  private ObjectNode json(Object value){try{return value==null?mapper.createObjectNode():(ObjectNode)mapper.readTree(value.toString());}catch(Exception e){throw new IllegalStateException("INVALID_STORED_STATE");}}
- private static UUID id(String value){return UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8));}
- private static String text(JsonNode n,String key){return n.hasNonNull(key)?n.get(key).asText():null;}
- private static Timestamp timestamp(String value){return value==null?null:Timestamp.from(Instant.parse(value));}
- private void ensureTenant(UUID tenant){db.update("INSERT INTO tenant(tenant_id,tenant_key,display_name) VALUES (?,?,?) ON CONFLICT DO NOTHING",tenant,tenant.toString(),"Tenant");}
  public Map<String,Object> ingest(UUID tenant,List<MultipartFile> files){
-  if(files==null||files.isEmpty()||files.size()>16)throw new BusinessException(400,"INVALID_FILE_COUNT");
-  var batch=new SourceFileValidator().validate(files);UUID run=UUID.randomUUID();
-  tx.run(tenant,()->{ensureTenant(tenant);db.update("INSERT INTO ingestion_run(tenant_id,run_id,status,files_processed,records_received) VALUES (?,?,'started',?,?)",tenant,run,files.size(),batch.memberRecords().size()+batch.claims().size());return null;});
-  try{return tx.run(tenant,()->{
-   tx.lock(tenant);
-   if(!batch.errors().isEmpty()){
-    batch.errors().forEach(e->db.update("INSERT INTO ingestion_reject(tenant_id,reject_id,run_id,reason_code) VALUES (?,?,?,?)",tenant,UUID.randomUUID(),run,e.reasonCode()));
-    db.update("UPDATE ingestion_run SET status='rejected',completed_at=now(),rejected_count=? WHERE tenant_id=? AND run_id=?",batch.errors().size(),tenant,run);return run(tenant,run);
-   }
-   int inserted=0,updated=0,unchanged=0;
-   var sorted=batch.memberRecords().stream().sorted(Comparator.comparing(SourceMember::memberId).thenComparing(m->m.attributes().toString())).toList();
-   for(var source:sorted){
-    ObjectNode canonical=mapper.createObjectNode();var keys=new TreeSet<String>();source.attributes().fieldNames().forEachRemaining(keys::add);keys.forEach(k->canonical.set(k,source.attributes().get(k)));
-    String fingerprint=id("quillon|"+batch.metadata().snapshotDate()+"|"+canonical).toString();
-    int fresh=db.update("INSERT INTO source_event(tenant_id,event_id,source_name,event_fingerprint,event_time) VALUES (?,?,'quillon',?,?) ON CONFLICT DO NOTHING",tenant,id(tenant+fingerprint),fingerprint,Timestamp.from(batch.metadata().snapshotDate().atStartOfDay(ZoneOffset.UTC).toInstant()));
-    if(fresh==0){unchanged++;continue;}
-    var mapped=db.queryForList("SELECT member_id FROM source_member_mapping WHERE tenant_id=? AND source_name='quillon' AND source_member_key=?",tenant,source.memberId());
-    UUID member=mapped.isEmpty()?null:(UUID)mapped.getFirst().get("member_id");
-    if(member==null){
-     // Require exact names, birth year, sex and valid phone; never match by phone alone.
-     JsonNode a=source.attributes();
-     var candidates=FactMerge.validPhone(source.phone())&&a.hasNonNull("birth_year")&&a.hasNonNull("sex")?db.queryForList("SELECT member_id FROM member WHERE tenant_id=? AND lower(trim(first_name))=lower(trim(?)) AND lower(trim(last_name))=lower(trim(?)) AND facts->>'birth_year'=? AND facts->>'sex'=? AND regexp_replace(phone,'[^0-9]','','g')=?",tenant,source.firstName(),source.lastName(),a.get("birth_year").asText(),a.get("sex").asText(),source.phone().replaceAll("\\D","")):List.<Map<String,Object>>of();
-     if(candidates.size()==1)member=(UUID)candidates.getFirst().get("member_id");
-     else {member=id(tenant+"|quillon|"+source.memberId());db.update("INSERT INTO member(tenant_id,member_id,source_member_key,identity_review_state) VALUES (?,?,?,?) ON CONFLICT DO NOTHING",tenant,member,source.memberId(),candidates.size()>1?"ambiguous":"clear");inserted++;}
-     db.update("INSERT INTO source_member_mapping(tenant_id,source_name,source_member_key,member_id) VALUES (?,'quillon',?,?)",tenant,source.memberId(),member);
-    }else updated++;
-    var row=db.queryForMap("SELECT facts,field_provenance FROM member WHERE tenant_id=? AND member_id=?",tenant,member);
-    var merged=FactMerge.merge(json(row.get("facts")),json(row.get("field_provenance")),source.attributes(),batch.metadata().snapshotDate());var f=merged.facts();
-    db.update("UPDATE member SET facts=?::jsonb,field_provenance=?::jsonb,first_name=?,last_name=?,phone=?,phone_valid=?,consent_state=?,deceased=?,care_manager=?,risk_tier=?,last_contact_at=?,last_contact_outcome=?,contact_remediation=?,snapshot_date=GREATEST(snapshot_date,?),updated_at=now() WHERE tenant_id=? AND member_id=?",
-     f.toString(),merged.provenance().toString(),text(f,"first_name"),text(f,"last_name"),text(f,"phone"),FactMerge.validPhone(text(f,"phone")),Objects.toString(text(f,"outreach_consent"),"unknown"),f.hasNonNull("deceased_date"),text(f,"care_manager"),f.hasNonNull("risk_tier")?f.get("risk_tier").asInt():null,timestamp(text(f,"last_contact_at")),text(f,"last_contact_outcome"),"wrong_number".equals(text(f,"last_contact_outcome")),batch.metadata().snapshotDate(),tenant,member);
-    if(source.attributes().hasNonNull("open_gaps")){
-     var gaps=new TreeSet<String>();f.path("open_gaps").forEach(g->gaps.add(g.asText()));
-     LocalDate gapDate=Instant.parse(merged.provenance().path("open_gaps").path("eventTime").asText()).atZone(ZoneOffset.UTC).toLocalDate();
-     db.update("UPDATE care_gap SET status='closed',snapshot_date=? WHERE tenant_id=? AND member_id=? AND snapshot_date < ?",gapDate,tenant,member,gapDate);
-     for(String gap:gaps)db.update("INSERT INTO care_gap(tenant_id,gap_id,member_id,measure_key,status,snapshot_date) VALUES (?,?,?,?,'open',?) ON CONFLICT (tenant_id,member_id,measure_key) DO UPDATE SET status='open',snapshot_date=EXCLUDED.snapshot_date WHERE care_gap.snapshot_date<=EXCLUDED.snapshot_date AND NOT (care_gap.status='closed' AND care_gap.provenance->>'source'='claim' AND care_gap.snapshot_date>=EXCLUDED.snapshot_date)",tenant,id(tenant+"|"+member+"|"+gap),member,gap,gapDate);
-    }
-   }
-   new ClaimReconciliationService(db).reconcile(tenant, batch.claims(), batch.metadata().snapshotDate().withMonth(12).withDayOfMonth(31));
-   db.update("UPDATE ingestion_run SET status='completed',completed_at=now(),inserted_count=?,updated_count=?,unchanged_count=?,ambiguous_count=(SELECT count(*) FROM member WHERE tenant_id=? AND identity_review_state='ambiguous') WHERE tenant_id=? AND run_id=?",inserted,updated,unchanged,tenant,tenant,run);
-   return run(tenant,run);
-  });}catch(RuntimeException e){tx.run(tenant,()->{db.update("UPDATE ingestion_run SET status='failed',completed_at=now() WHERE tenant_id=? AND run_id=?",tenant,run);db.update("INSERT INTO ingestion_reject(tenant_id,reject_id,run_id,reason_code) VALUES (?,?,?,'PROCESSING_FAILED')",tenant,UUID.randomUUID(),run);return null;});throw new BusinessException(500,"INGESTION_FAILED");}
+  var result = ingestion.ingest(tenant, files);
+  return run(tenant, result.runId());
  }
  public Map<String,Object> lookup(UUID tenant,UUID member,String source){return tx.run(tenant,()->{
   List<Map<String,Object>> found=member!=null?db.queryForList("SELECT * FROM member WHERE tenant_id=? AND member_id=?",tenant,member):db.queryForList("SELECT m.* FROM member m JOIN source_member_mapping s ON s.tenant_id=m.tenant_id AND s.member_id=m.member_id WHERE m.tenant_id=? AND s.source_name='quillon' AND s.source_member_key=?",tenant,source);
