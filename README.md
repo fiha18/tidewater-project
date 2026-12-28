@@ -200,8 +200,17 @@ Complete API route inventory:
 | POST | `/api/v1/admin/ingest` | Admin |
 | GET | `/api/v1/admin/ingest-runs` | Admin |
 | GET | `/api/v1/admin/ingest-runs/{runId}` | Admin |
+| GET | `/api/v1/admin/exports/quillon-sms?date=YYYY-MM-DD` | Admin |
 
 The repository provides local smoke verification through `./scripts/smoke.sh` and Docker Compose.
+
+## Stage 3 change note
+
+Added an authenticated Quillon SMS CSV export from tenant-scoped golden records. It emits one row per member with an open GSD, COL-E, or CBP gap, excluding revoked consent, deceased members, invalid phones, and unsupported languages; unknown consent remains eligible. English and Spanish template IDs are environment-configured. SFTP delivery, STOP-receipt ingestion, automated scheduling, and persistent file retention are deferred because credentials, destination, and retention policy are unavailable. The operator downloads the file for the initial SFTP handoff. Eligibility reflects state at generation time, so later revocations or deaths cannot recall a delivered file. Shared phone numbers remain separate rows.
+
+## AI tools and process
+
+I used an AI coding assistant with spec-driven development and the repository’s planning/testing workflow to inspect the service, implement the export, and prepare verification steps. Stakeholder clarification conversations resolved consent, gap eligibility, language, delivery, identity, and retention decisions before updating the design and implementation plan.
 
 ## Local verification
 

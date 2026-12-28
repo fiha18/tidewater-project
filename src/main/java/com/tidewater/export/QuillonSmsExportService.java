@@ -21,20 +21,26 @@ public class QuillonSmsExportService {
     private static final String RECIPIENTS = """
             SELECT member_id, phone, facts->>'preferred_language' AS language, first_name
             FROM member
-            WHERE tenant_id = ? AND consent_state = 'granted' AND NOT deceased
+            WHERE tenant_id = ? AND consent_state <> 'revoked' AND NOT deceased
               AND phone_valid AND NOT contact_remediation AND facts->>'preferred_language' IN ('en', 'es')
+              AND EXISTS (SELECT 1 FROM care_gap g WHERE g.tenant_id = member.tenant_id
+                         AND g.member_id = member.member_id AND g.status = 'open'
+                         AND g.measure_key IN ('GSD', 'COL-E', 'CBP'))
             ORDER BY member_id
             """;
 
     private final JdbcTemplate db;
     private final TenantTransactions transactions;
-    private final String template;
+    private final String englishTemplate;
+    private final String spanishTemplate;
 
     public QuillonSmsExportService(JdbcTemplate db, TenantTransactions transactions,
-            @Value("${app.quillon.sms.template-id:tidewater_gap_sms_v1}") String templateId) {
+            @Value("${app.quillon.sms.template-id.en}") String englishTemplate,
+            @Value("${app.quillon.sms.template-id.es}") String spanishTemplate) {
         this.db = db;
         this.transactions = transactions;
-        this.template = csvField(templateId);
+        this.englishTemplate = csvField(englishTemplate);
+        this.spanishTemplate = csvField(spanishTemplate);
     }
 
     public record CsvExport(byte[] bytes, String filename, long rowCount, long excludedCount) {}
@@ -49,8 +55,10 @@ public class QuillonSmsExportService {
                 while (rs.next()) {
                     String phone = normalizePhone(rs.getString("phone"));
                     if (phone == null) continue;
+                    String language = rs.getString("language");
+                    String template = "es".equals(language) ? spanishTemplate : englishTemplate;
                     csv.append(rs.getString("member_id")).append(',').append(phone).append(',')
-                            .append(rs.getString("language")).append(',').append(template).append(',')
+                            .append(language).append(',').append(template).append(',')
                             .append(csvField(rs.getString("first_name"))).append("\r\n");
                     rows++;
                 }

@@ -26,7 +26,7 @@ class QuillonSmsExportTest extends MemberIngestFixture {
                     id, id.toString());
         }
         var tx = new TenantTransactions(db, new DataSourceTransactionManager(db.getDataSource()));
-        service = new QuillonSmsExportService(db, tx, "test-template");
+        service = new QuillonSmsExportService(db, tx, "test-template-en", "test-template-es");
     }
 
     @Test
@@ -38,8 +38,8 @@ class QuillonSmsExportTest extends MemberIngestFixture {
         add(other, UUID.randomUUID(), "granted", false, PHONE, true, "en", "Other");
 
         var file = service.export(tenant, DATE);
-        String expected = HEADER + first + ",+19095550142,en,test-template,\"María, \"\"Sol\"\"\nLuz\"\r\n"
-                + last + ",+19095550143,es,test-template,\r\n";
+        String expected = HEADER + first + ",+19095550142,en,test-template-en,\"María, \"\"Sol\"\"\nLuz\"\r\n"
+                + last + ",+19095550143,es,test-template-es,\r\n";
         assertThat(file.bytes()).isEqualTo(expected.getBytes(StandardCharsets.UTF_8));
         assertThat(service.export(tenant, DATE).bytes()).isEqualTo(file.bytes());
         assertThat(file.filename()).isEqualTo("tidewater_sms_20261209.csv");
@@ -48,14 +48,16 @@ class QuillonSmsExportTest extends MemberIngestFixture {
     }
 
     @Test
-    void excludesRevokedUnknownAndDeceasedRegardlessOfOtherContactDetails() {
+    void excludesRevokedAndDeceasedButKeepsUnknownConsent() {
         for (String consent : List.of("granted", "revoked", "unknown")) {
             add(tenant, UUID.randomUUID(), consent, true, PHONE, true, "en", null);
         }
         for (String consent : List.of("revoked", "unknown")) {
             add(tenant, UUID.randomUUID(), consent, false, PHONE, true, "en", null);
         }
-        assertHeaderOnly(5);
+        var file = service.export(tenant, DATE);
+        assertThat(file.rowCount()).isEqualTo(2);
+        assertThat(file.excludedCount()).isEqualTo(3);
     }
 
     @Test
@@ -86,6 +88,19 @@ class QuillonSmsExportTest extends MemberIngestFixture {
         assertHeaderOnly(1);
     }
 
+    @Test
+    void requiresAnOpenSupportedGap() {
+        UUID noGap = UUID.randomUUID();
+        addWithoutGap(tenant, noGap, "unknown", false, PHONE, true, "en", null);
+        UUID closed = UUID.randomUUID();
+        add(tenant, closed, "unknown", false, PHONE, true, "en", null);
+        db.update("UPDATE care_gap SET status='closed' WHERE tenant_id=? AND member_id=?", tenant, closed);
+        UUID unsupported = UUID.randomUUID();
+        add(tenant, unsupported, "unknown", false, PHONE, true, "en", null);
+        db.update("UPDATE care_gap SET measure_key='OTHER' WHERE tenant_id=? AND member_id=?", tenant, unsupported);
+        assertHeaderOnly(3);
+    }
+
     private void assertHeaderOnly(int excluded) {
         var file = service.export(tenant, DATE);
         assertThat(file.bytes()).isEqualTo(HEADER.getBytes(StandardCharsets.UTF_8));
@@ -95,6 +110,18 @@ class QuillonSmsExportTest extends MemberIngestFixture {
 
     private void add(UUID owner, UUID member, String consent, boolean deceased, String phone,
                      Boolean valid, String language, String firstName) {
+        db.update("""
+                INSERT INTO member(tenant_id, member_id, consent_state, deceased, phone, phone_valid, facts, first_name)
+                VALUES (?, ?, ?, ?, ?, ?, jsonb_build_object('preferred_language', ?::text), ?)
+                """, owner, member, consent, deceased, phone, valid, language, firstName);
+        db.update("""
+                INSERT INTO care_gap(tenant_id, gap_id, member_id, measure_key, status)
+                VALUES (?, ?, ?, 'GSD', 'open')
+                """, owner, UUID.randomUUID(), member);
+    }
+
+    private void addWithoutGap(UUID owner, UUID member, String consent, boolean deceased, String phone,
+                               Boolean valid, String language, String firstName) {
         db.update("""
                 INSERT INTO member(tenant_id, member_id, consent_state, deceased, phone, phone_valid, facts, first_name)
                 VALUES (?, ?, ?, ?, ?, ?, jsonb_build_object('preferred_language', ?::text), ?)
