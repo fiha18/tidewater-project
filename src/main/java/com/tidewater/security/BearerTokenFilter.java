@@ -50,7 +50,8 @@ final class BearerTokenFilter extends OncePerRequestFilter {
                 response.sendError(401);
                 return;
             }
-        } else if (demo && (request.getMethod().equals("GET") || request.getMethod().equals("HEAD"))) {
+        } else if (demo && (request.getMethod().equals("GET") || request.getMethod().equals("HEAD")
+                || SecurityConfiguration.MEMBER_READS.matches(request))) {
             principal = new TenantPrincipal(TenantPrincipal.DEMO_TENANT_ID, "DEMO");
         }
         if (principal != null) {
