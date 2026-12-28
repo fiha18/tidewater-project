@@ -101,6 +101,14 @@ class QuillonSmsExportTest extends MemberIngestFixture {
         assertHeaderOnly(3);
     }
 
+    @Test
+    void rejectsExportWhenTemplateConfigurationIsMissing() {
+        var missing = new QuillonSmsExportService(db,
+                new TenantTransactions(db, new DataSourceTransactionManager(db.getDataSource())), "", "test-es");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> missing.export(tenant, DATE))
+                .isInstanceOf(QuillonSmsExportService.TemplateConfigurationException.class);
+    }
+
     private void assertHeaderOnly(int excluded) {
         var file = service.export(tenant, DATE);
         assertThat(file.bytes()).isEqualTo(HEADER.getBytes(StandardCharsets.UTF_8));

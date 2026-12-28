@@ -85,4 +85,15 @@ class QuillonSmsExportApiTest {
         }
         verifyNoInteractions(service);
     }
+
+    @Test
+    void returnsControlledErrorWhenTemplatesAreMissing() throws Exception {
+        when(service.export(UUID.fromString("11111111-1111-1111-1111-111111111111"), LocalDate.of(2026, 12, 9)))
+                .thenThrow(new QuillonSmsExportService.TemplateConfigurationException());
+
+        mvc.perform(get(PATH).param("date", "2026-12-09").header("Authorization", ADMIN))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(content().json("{\"code\":\"EXPORT_NOT_CONFIGURED\"}"))
+                .andExpect(header().string("Cache-Control", "no-store"));
+    }
 }

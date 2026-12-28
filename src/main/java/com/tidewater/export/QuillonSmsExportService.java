@@ -47,6 +47,9 @@ public class QuillonSmsExportService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CsvExport export(UUID tenantId, LocalDate exportDate) {
+        if (englishTemplate.isBlank() || spanishTemplate.isBlank()) {
+            throw new TemplateConfigurationException();
+        }
         return transactions.run(tenantId, () -> {
             long total = db.queryForObject("SELECT count(*) FROM member WHERE tenant_id = ?", Long.class, tenantId);
             return db.query(RECIPIENTS, rs -> {
@@ -66,6 +69,12 @@ public class QuillonSmsExportService {
                 return new CsvExport(csv.toString().getBytes(StandardCharsets.UTF_8), filename, rows, total - rows);
             }, tenantId);
         });
+    }
+
+    public static final class TemplateConfigurationException extends RuntimeException {
+        public TemplateConfigurationException() {
+            super("Quillon SMS templates are not configured");
+        }
     }
 
     private static String normalizePhone(String raw) {
