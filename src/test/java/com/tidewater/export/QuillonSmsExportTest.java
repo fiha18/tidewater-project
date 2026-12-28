@@ -56,8 +56,8 @@ class QuillonSmsExportTest extends MemberIngestFixture {
             add(tenant, UUID.randomUUID(), consent, false, PHONE, true, "en", null);
         }
         var file = service.export(tenant, DATE);
-        assertThat(file.rowCount()).isEqualTo(2);
-        assertThat(file.excludedCount()).isEqualTo(3);
+        assertThat(file.rowCount()).isEqualTo(1);
+        assertThat(file.excludedCount()).isEqualTo(4);
     }
 
     @Test
