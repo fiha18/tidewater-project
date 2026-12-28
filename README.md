@@ -81,6 +81,14 @@ curl --fail "$APP_URL/status"
 curl --fail "$APP_URL/v3/api-docs"
 ```
 
+The same public checks in one command:
+
+```sh
+for path in / /status /swagger-ui/index.html /v3/api-docs /actuator/health /actuator/health/readiness; do
+  curl --fail --silent --show-error -o /dev/null -w "$path %{http_code}\n" "$APP_URL$path"
+done
+```
+
 ## API examples
 
 Use `Authorization: Bearer` with reviewer credentials for member reads and outcome persistence. Administrator credentials are required for ingestion and ingestion-run administration. In the synthetic demo profile, read-only GET/POST business reads may be available without a token; authenticated examples are preferred.
@@ -95,6 +103,15 @@ curl --fail --silent -X POST "$APP_URL/api/v1/members/lookup" \
 ```
 
 `sourceMemberId` is the original source identifier. `memberId` must contain the golden-member UUID returned by the service.
+
+Member lookup by golden-member UUID:
+
+```sh
+curl --fail --silent -X POST "$APP_URL/api/v1/members/lookup" \
+  -H "Authorization: Bearer $REVIEWER_API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"memberId":"<golden-member-uuid>"}' | jq
+```
 
 Search members by care manager:
 
@@ -143,6 +160,46 @@ Review ingestion summaries:
 curl --fail --silent "$APP_URL/api/v1/admin/ingest-runs" \
   -H "Authorization: Bearer $ADMIN_API_TOKEN" | jq
 ```
+
+Retrieve one ingestion run, including rejection reason counts:
+
+```sh
+curl --fail --silent "$APP_URL/api/v1/admin/ingest-runs/<run-id>" \
+  -H "Authorization: Bearer $ADMIN_API_TOKEN" | jq
+```
+
+Authorization checks:
+
+```sh
+# Invalid or missing credentials must not read protected data.
+curl --silent -o /dev/null -w '%{http_code}\n' \
+  -X POST "$APP_URL/api/v1/members/search" \
+  -H 'Content-Type: application/json' \
+  -d '{"careManager":"Chandra P.","limit":25,"offset":0}'
+
+# Reviewer credentials cannot administer ingestion.
+curl --silent -o /dev/null -w '%{http_code}\n' \
+  -X POST "$APP_URL/api/v1/admin/ingest" \
+  -H "Authorization: Bearer $REVIEWER_API_TOKEN"
+```
+
+Complete API route inventory:
+
+| Method | Route | Authorization |
+|---|---|---|
+| GET | `/` | Public |
+| GET | `/status` | Public |
+| GET | `/swagger-ui/index.html` | Public |
+| GET | `/v3/api-docs` | Public |
+| GET | `/actuator/health` | Public |
+| GET | `/actuator/health/readiness` | Public |
+| POST | `/api/v1/members/lookup` | Reviewer/Admin or demo read |
+| POST | `/api/v1/members/search` | Reviewer/Admin or demo read |
+| POST | `/api/v1/worklists/search` | Reviewer/Admin or demo read |
+| POST | `/api/v1/outcomes` | Reviewer/Admin |
+| POST | `/api/v1/admin/ingest` | Admin |
+| GET | `/api/v1/admin/ingest-runs` | Admin |
+| GET | `/api/v1/admin/ingest-runs/{runId}` | Admin |
 
 The repository provides local smoke verification through `./scripts/smoke.sh` and Docker Compose.
 
