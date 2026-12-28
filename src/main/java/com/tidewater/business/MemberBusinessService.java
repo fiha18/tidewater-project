@@ -9,6 +9,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.*;
 import java.sql.Timestamp;
 import java.util.*;
+import java.util.stream.Stream;
 
 @Service
 public class MemberBusinessService {
@@ -28,14 +29,25 @@ public class MemberBusinessService {
   var gaps=db.queryForList("SELECT measure_key FROM care_gap WHERE tenant_id=? AND member_id=? AND status='open' ORDER BY measure_key",String.class,tenant,row.get("member_id"));
   var out=new LinkedHashMap<String,Object>();out.put("memberId",row.get("member_id"));out.put("firstName",row.get("first_name"));out.put("lastName",row.get("last_name"));out.put("phone",row.get("phone"));out.put("careManager",row.get("care_manager"));out.put("riskTier",row.get("risk_tier"));out.put("lastContactAt",row.get("last_contact_at"));out.put("lastContactOutcome",row.get("last_contact_outcome"));out.put("openGaps",gaps);out.put("consent",row.get("consent_state"));out.put("deceased",row.get("deceased"));out.put("policy",policy.evaluate(row,gaps.size()));return out;
  }
- @SuppressWarnings("unchecked")
  public List<Map<String,Object>> search(UUID tenant,String manager,int limit,int offset,boolean worklist){
   if(manager==null||manager.isBlank()||limit<1||limit>100||offset<0||offset>100000)throw new BusinessException(400,"INVALID_SEARCH");
   return tx.run(tenant,()->{
    if(!worklist)return db.queryForList("SELECT * FROM member WHERE tenant_id=? AND care_manager=? ORDER BY member_id LIMIT ? OFFSET ?",tenant,manager,limit,offset).stream().map(m->view(tenant,m)).toList();
    // The assessment batch is small. Ranking occurs before pagination; benchmark before large deployment.
-   var all=db.queryForList("SELECT * FROM member WHERE tenant_id=? AND care_manager=?",tenant,manager).stream().map(m->view(tenant,m)).filter(m->Boolean.TRUE.equals(((Map<String,Object>)m.get("policy")).get("eligible"))).sorted(Comparator.<Map<String,Object>>comparingInt(m->(Integer)((Map<String,Object>)m.get("policy")).get("score")).reversed().thenComparing(Comparator.<Map<String,Object>>comparingInt(m->((List<?>)m.get("openGaps")).size()).reversed()).thenComparing(m->(Timestamp)m.get("lastContactAt"),Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(m->m.get("memberId").toString())).skip(offset).limit(limit).toList();return all;
+   var views = db.queryForList("SELECT * FROM member WHERE tenant_id=? AND care_manager=?", tenant, manager)
+           .stream().map(member -> view(tenant, member));
+   return rankedWorklist(views, limit, offset);
   });
+ }
+
+ static List<Map<String, Object>> rankedWorklist(Stream<Map<String, Object>> views, int limit, int offset) {
+  var order = Comparator.<Map<String, Object>>comparingInt(m -> (int) ((Map<?, ?>) m.get("policy")).get("score"))
+          .reversed()
+          .thenComparing(Comparator.<Map<String, Object>>comparingInt(m -> ((List<?>) m.get("openGaps")).size()).reversed())
+          .thenComparing(m -> (Timestamp) m.get("lastContactAt"), Comparator.nullsFirst(Comparator.naturalOrder()))
+          .thenComparing(m -> m.get("memberId").toString());
+  return views.filter(m -> Boolean.TRUE.equals(((Map<?, ?>) m.get("policy")).get("eligible")))
+          .sorted(order).skip(offset).limit(limit).toList();
  }
  public Map<String,Object> outcome(UUID tenant,UUID member,String key,String type,Instant at){
   if(member==null||key==null||key.isBlank()||key.length()>128||type==null||!Set.of("reached","voicemail","no_answer","wrong_number","declined","scheduled").contains(type)||at==null||at.isAfter(Instant.now().plusSeconds(300)))throw new BusinessException(400,"INVALID_OUTCOME");

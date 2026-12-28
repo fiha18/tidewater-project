@@ -39,3 +39,12 @@ management:
       group:
         readiness:
           include: readinessState,db
+
+---
+spring:
+  config:
+    activate:
+      on-profile: "demo | assessment"
+
+app:
+  reference-date: 2026-12-16
