@@ -51,9 +51,9 @@
 
 - [ ] **Step 1: Write failing service tests** for exact header, open GSD/COL-E/CBP gap selection, no-gap exclusion, revoked/deceased exclusions, unknown/missing consent inclusion, phone/language exclusions, E.164 normalization, stable recipient ordering, CSV escaping, shared-phone retention/counting, and tenant isolation.
 - [ ] **Step 2: Run focused tests and confirm failure.**
-- [ ] **Step 3: Implement** a tenant-scoped JDBC query joining open qualifying gaps, apply configured language-specific template IDs, write standard CSV escaping, select only the five required fields, and use a stable opaque golden-record reference.
+- [x] **Step 3: Implement** a tenant-scoped JDBC query joining open qualifying gaps, apply configured language-specific template IDs, write standard CSV escaping, select only the five required fields, and use a stable opaque golden-record reference.
 - [ ] **Step 4: Write failing MockMvc tests** for admin success, reviewer/anonymous denial, content type, filename, and date validation.
-- [ ] **Step 5: Implement the controller** using `@AuthenticationPrincipal TenantPrincipal`, `Cache-Control: no-store`, and no PHI in errors/logs.
+- [x] **Step 5: Implement the controller** using `@AuthenticationPrincipal TenantPrincipal`, `Cache-Control: no-store`, and no PHI in errors/logs.
 - [ ] **Step 6: Run focused tests.** Expected: all export service/API tests pass.
 - [ ] **Step 7: Commit** with `feat(export): generate Quillon SMS recipient file`.
 
@@ -65,9 +65,17 @@
 - Modify: the SDD ledger under `.superpowers/sdd/2026-12-28-stage-2-member-service/progress.md`
 
 - [ ] **Step 1: Add README curl examples** for the protected export, expected filename/columns, token usage, and safe local verification.
-- [ ] **Step 1a: Document stakeholder assumptions**: generation-time eligibility, operator SFTP handoff, no file retention, shared-phone handling, unsupported-language exclusions, and deferred STOP receipt ingestion.
+- [x] **Step 1a: Document stakeholder assumptions**: generation-time eligibility, operator SFTP handoff, no file retention, shared-phone handling, unsupported-language exclusions, and deferred STOP receipt ingestion.
 - [ ] **Step 2: Run `mvn -B test` and `mvn -B package`.** Expected: all existing and export tests pass.
 - [ ] **Step 3: Build the Docker image and inspect the diff** for credentials, PHI, generated files, or unrelated changes.
 - [ ] **Step 4: Push the incremental commits** to `stage-2-member-service-work`.
 - [ ] **Step 5: Verify the deployed endpoint** with the authorized admin token if Railway access is available; record URL, status, headers, filename, and row count without storing the token or CSV.
-- [ ] **Step 6: Write the Stage 3 change note** in 120 words or fewer, stating what changed, what was deferred, and risks.
+- [x] **Step 6: Write the Stage 3 change note** in 120 words or fewer, stating what changed, what was deferred, and risks.
+
+## Current completion evidence
+
+- Implementation commit: `7a8f86e08b1159d3d5d58f0a85ab263127c7cd4c`.
+- Design and stakeholder decisions: commit `5c9dfcad720b7965393f12e96634895f83661d95`.
+- README includes the export route, change note, and AI-assisted/spec-driven process note.
+- Maven verification remains pending because the local Maven repository is blocked by a shared `.m2` lock; no test result is claimed here.
+- Railway redeployment and live export smoke verification remain environment-dependent and are not claimed without an actual probe.
