@@ -10,7 +10,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Configuration;
@@ -29,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(classes = ApiTestContext.Config.class, properties = {
         "management.endpoint.health.group.readiness.include=readinessState",
+        "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration",
         "API_TENANT_ID=11111111-1111-1111-1111-111111111111",
         "REVIEWER_API_TOKEN=reviewer-test-token-01234567890123456789",
         "ADMIN_API_TOKEN=admin-test-token-01234567890123456789012"})
@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 abstract class ApiTestContext {
     @Configuration
-    @EnableAutoConfiguration(exclude = DataSourceAutoConfiguration.class)
+    @EnableAutoConfiguration
     @Import(SecurityConfiguration.class)
     @ComponentScan({"com.tidewater.api", "com.tidewater.member.api", "com.tidewater.worklist.api",
             "com.tidewater.outcome.api", "com.tidewater.admin.api"})

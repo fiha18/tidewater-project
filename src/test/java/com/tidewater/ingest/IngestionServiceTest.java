@@ -23,6 +23,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -34,9 +35,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {"ADMIN_API_TOKEN=" + IngestionServiceTest.ADMIN,
-        "REVIEWER_API_TOKEN=" + IngestionServiceTest.REVIEWER, "API_TENANT_ID=" + IngestionServiceTest.TENANT})
+        "REVIEWER_API_TOKEN=" + IngestionServiceTest.REVIEWER, "API_TENANT_ID=" + IngestionServiceTest.TENANT,
+        "test.context=postgres-ingestion"})
 @AutoConfigureMockMvc
 @Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class IngestionServiceTest {
     static final String ADMIN = "synthetic-admin-token-for-ingestion-tests";
