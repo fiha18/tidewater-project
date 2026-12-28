@@ -40,6 +40,13 @@ management:
         readiness:
           include: readinessState,db
 
+app:
+  quillon:
+    sms:
+      template-id:
+        en: ${QUILLON_SMS_TEMPLATE_ID_EN:}
+        es: ${QUILLON_SMS_TEMPLATE_ID_ES:}
+
 ---
 spring:
   config:
@@ -50,6 +57,6 @@ app:
   quillon:
     sms:
       template-id:
-        en: ${QUILLON_SMS_TEMPLATE_ID_EN}
-        es: ${QUILLON_SMS_TEMPLATE_ID_ES}
+        en: ${QUILLON_SMS_TEMPLATE_ID_EN:}
+        es: ${QUILLON_SMS_TEMPLATE_ID_ES:}
   reference-date: 2026-12-16
